@@ -3,10 +3,16 @@
 from __future__ import annotations
 
 import argparse
+import os
+import re
 import sys
 import tempfile
 import tomllib
 from pathlib import Path
+
+DEFAULT_BINDIR = "~/local/bin"
+_TEK_MARK_START = "# >>> tek >>>"
+_TEK_MARK_END = "# <<< tek <<<"
 
 from . import __version__
 from .adapters._katra_client import KatraClient
@@ -68,9 +74,13 @@ def build_team(cfg: dict, root: Path) -> Team:
 def _find_config(explicit: "str | None") -> Path:
     if explicit:
         return Path(explicit)
-    for cand in (Path("tek.toml"), Path("examples/tek.toml")):
-        if cand.exists():
-            return cand
+    if Path("tek.toml").exists():          # a local config wins
+        return Path("tek.toml")
+    env = os.environ.get("TEK_CONFIG")     # launcher default / user override
+    if env and Path(env).exists():
+        return Path(env)
+    if Path("examples/tek.toml").exists():
+        return Path("examples/tek.toml")
     return Path("tek.toml")
 
 
@@ -173,6 +183,119 @@ def cmd_run(args) -> int:
     return 0
 
 
+# -- install ---------------------------------------------------------------
+
+def _repo_root() -> Path:
+    return Path(__file__).resolve().parents[2]
+
+
+def _on_path(d: Path) -> bool:
+    return str(d.expanduser()) in os.environ.get("PATH", "").split(os.pathsep)
+
+
+def _place_symlink(bindir: Path, launcher: Path) -> int:
+    bindir = bindir.expanduser()
+    try:
+        bindir.mkdir(parents=True, exist_ok=True)
+    except OSError as e:
+        print(f"cannot create {bindir}: {e}")
+        return 1
+    link = bindir / "tek"
+    if link.is_symlink() or link.exists():
+        link.unlink()
+    link.symlink_to(launcher.resolve())
+    print(f"\nlinked {link} -> {launcher.resolve()}")
+    if _on_path(bindir):
+        print("`tek` is ready — try: tek doctor")
+    else:
+        print(f"note: {bindir} is not on your PATH; add it, or re-run: tek install --add-path")
+    return 0
+
+
+def _shell_rc() -> Path:
+    shell = os.environ.get("SHELL", "")
+    home = Path.home()
+    if "zsh" in shell:
+        return home / ".zshrc"
+    if "bash" in shell:
+        return home / ".bashrc"
+    return home / ".profile"
+
+
+def _add_tek_bin_to_path(tek_bin: Path, rc: "Path | None" = None) -> int:
+    """Add tek/bin to PATH via a marked, self-deduplicating shell-rc block.
+
+    Idempotent two ways: the block is REPLACED (never appended) on re-run, and
+    the case-guard keeps PATH free of duplicates even if the rc is sourced twice.
+    """
+    tek_bin = tek_bin.resolve()
+    rc = rc or _shell_rc()
+    block = (
+        f"{_TEK_MARK_START}\n"
+        f'case ":$PATH:" in *":{tek_bin}:"*) ;; *) export PATH="{tek_bin}:$PATH" ;; esac\n'
+        f"{_TEK_MARK_END}\n"
+    )
+    old = rc.read_text() if rc.exists() else ""
+    if rc.exists():
+        (rc.parent / (rc.name + ".tek-bak")).write_text(old)
+    stripped = re.sub(
+        re.escape(_TEK_MARK_START) + r".*?" + re.escape(_TEK_MARK_END) + r"\n?",
+        "", old, flags=re.S,
+    ).rstrip("\n")
+    rc.write_text((stripped + "\n\n" if stripped else "") + block)
+    print(f"\nadded {tek_bin} to PATH in {rc}  (deduplicated; backup at {rc.name}.tek-bak)")
+    print(f"open a new shell, or: source {rc}   then: tek doctor")
+    return 0
+
+
+def _placement_help(root: Path) -> None:
+    print("To make `tek` invokable, choose one:")
+    print(f"  tek install --bindir {DEFAULT_BINDIR}   # symlink into a bin dir (default)")
+    print("  tek install --bindir <dir>          # symlink into a dir you name")
+    print(f"  tek install --add-path              # add {root / 'bin'} to your shell PATH")
+
+
+def _interactive_install(root: Path, launcher: Path) -> int:
+    print("Where should the `tek` command live?")
+    print(f"  [1] {DEFAULT_BINDIR}   (default — symlink)")
+    print("  [2] a directory you name   (symlink)")
+    print("  [3] add tek/bin to your PATH   (edits your shell rc, deduplicated)")
+    choice = input("choice [1]: ").strip() or "1"
+    if choice == "1":
+        return _place_symlink(Path(DEFAULT_BINDIR), launcher)
+    if choice == "2":
+        d = input("directory: ").strip()
+        if not d:
+            print("no directory given; nothing done")
+            return 1
+        return _place_symlink(Path(d), launcher)
+    if choice == "3":
+        return _add_tek_bin_to_path(root / "bin")
+    print("unrecognized choice; nothing done")
+    return 1
+
+
+def cmd_install(args) -> int:
+    root = _repo_root()
+    launcher = root / "bin" / "tek"
+    if launcher.exists():
+        launcher.chmod(0o755)  # defensive: keep the exec bit across clones
+    print(f"tek install  (repo: {root})")
+    print(f"  python:       {sys.version.split()[0]}  (>= 3.11 required)")
+    print("  runtime deps: none (pure stdlib)")
+
+    if args.bindir is not None:
+        return _place_symlink(Path(args.bindir), launcher)
+    if args.add_path:
+        return _add_tek_bin_to_path(root / "bin")
+    if args.print_only or not sys.stdin.isatty():
+        print()
+        _placement_help(root)
+        return 0
+    print()
+    return _interactive_install(root, launcher)
+
+
 # -- argparse --------------------------------------------------------------
 
 def build_parser() -> argparse.ArgumentParser:
@@ -180,6 +303,14 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("-c", "--config", help="path to tek.toml")
     sub = p.add_subparsers(dest="cmd")
     sub.add_parser("version", help="print version").set_defaults(func=cmd_version)
+    ins = sub.add_parser("install", help="make `tek` invokable (place the launcher)")
+    ins.add_argument("--bindir", nargs="?", const=DEFAULT_BINDIR, default=None,
+                     help=f"symlink the launcher into this dir (default {DEFAULT_BINDIR})")
+    ins.add_argument("--add-path", action="store_true",
+                     help="add tek/bin to your shell PATH (deduplicated)")
+    ins.add_argument("--print", dest="print_only", action="store_true",
+                     help="just print the placement options")
+    ins.set_defaults(func=cmd_install)
     sub.add_parser("roster", help="show the team").set_defaults(func=cmd_roster)
     sub.add_parser("doctor", help="check engines + katra").set_defaults(func=cmd_doctor)
     d = sub.add_parser("demo", help="run one local (ollama) turn end-to-end")

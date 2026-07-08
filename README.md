@@ -50,13 +50,21 @@ vendor/           pinned, read-only opencode reference — NEVER imported by cor
 - **Supervisor:** one-pane oversight · Casey brake · cost/rate guards · approval-gated git
 - **Growth:** every capability an MCP component, implementation language hidden
 
-## Quickstart
+## Install & quickstart
 
 ```
-PYTHONPATH=src python3 -m tek doctor     # check engines + katra
-PYTHONPATH=src python3 -m tek roster     # show the team
-PYTHONPATH=src python3 -m tek demo       # run one local (ollama) turn end-to-end
+git clone <repo> && cd tek
+./bin/tek install     # place the `tek` command where you choose — no deps to install
+tek doctor            # check engines + katra
+tek roster            # show the team
+tek demo              # run one local (ollama) turn end-to-end
 ```
+
+`tek install` offers three placements: symlink into `~/local/bin` (default),
+symlink into a directory you name, or add `tek/bin` to your PATH (idempotent —
+it replaces its own block and guards against duplicate entries). **Nothing
+lives outside the repo except the one launcher pointer you choose to place.**
+Before installing, you can always run from source: `PYTHONPATH=src python3 -m tek …`.
 
 ## Status
 

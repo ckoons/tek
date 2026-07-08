@@ -1,0 +1,21 @@
+#!/usr/bin/env bash
+# © 2026 Casey Koons. All rights reserved.
+#
+# tek launcher — runs tek from source, no install required.
+# Symlink this onto your PATH (e.g. ~/.local/bin/tek) and `tek` works anywhere.
+set -euo pipefail
+
+# Resolve this script's real location, following symlinks, to find the repo root.
+SOURCE="${BASH_SOURCE[0]}"
+while [ -h "$SOURCE" ]; do
+  DIR="$(cd -P "$(dirname "$SOURCE")" && pwd)"
+  SOURCE="$(readlink "$SOURCE")"
+  [[ $SOURCE != /* ]] && SOURCE="$DIR/$SOURCE"
+done
+ROOT="$(cd -P "$(dirname "$SOURCE")/.." && pwd)"
+
+# Run from source; fall back to the repo's example config when invoked from
+# elsewhere (a tek.toml in the current directory still wins over this default).
+export PYTHONPATH="$ROOT/src${PYTHONPATH:+:$PYTHONPATH}"
+export TEK_CONFIG="${TEK_CONFIG:-$ROOT/examples/tek.toml}"
+exec python3 -m tek "$@"

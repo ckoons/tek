@@ -1,0 +1,11 @@
+__pycache__/
+*.pyc
+*.egg-info/
+.venv/
+.DS_Store
+
+# runtime state
+board.json
+
+# pinned external reference (added deliberately when first absorbing)
+vendor/opencode/

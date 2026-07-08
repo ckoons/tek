@@ -1,0 +1,31 @@
+# tek team configuration (example)
+#
+# Engines are named instances of a type. CIs reference an engine by name.
+# The same CI identity can move between engines without losing who it is —
+# identity lives in katra, not in the engine.
+
+[board]
+path = "board.json"
+
+[engines.max]
+type = "claude-code"    # real headless `claude -p`, uses your Claude Max login
+binary = "claude"
+
+[engines.local]
+type = "ollama"          # local model, free, always available
+host = "http://localhost:11434"
+model = "llama3.1"
+
+# --- the team -------------------------------------------------------------
+
+[[ci]]
+name = "Aria"
+seat = "coordinator"
+engine = "max"
+model = "opus"
+
+[[ci]]
+name = "Scout"
+seat = "worker"
+engine = "local"         # proves model-agnosticism: a local CI alongside a Max one
+model = "llama3.1"

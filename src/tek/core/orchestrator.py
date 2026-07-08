@@ -12,7 +12,7 @@ import threading
 from dataclasses import dataclass
 from typing import Callable
 
-from .model import CI, Status, TurnContext, TurnResult
+from .model import CI, ItemStatus, Stage, Status, TurnContext, TurnResult
 from .ports import Board, Bus, Engine, Memory
 
 
@@ -147,6 +147,13 @@ class Orchestrator:
             except Exception as e:  # noqa: BLE001
                 self.log(f"[warn] memory.remember failed for {ci.name}: {e}")
         if item is not None:
+            # Skeleton: one successful turn completes an item. Phase 2 replaces
+            # this with the plan -> work -> check pipeline (checker != worker).
+            if result.ok:
+                item.stage = Stage.DONE
+                item.status = ItemStatus.DONE
+            else:
+                item.status = ItemStatus.BLOCKED
             item.touch()
             try:
                 self.team.board.update(item)

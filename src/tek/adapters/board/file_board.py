@@ -36,7 +36,7 @@ class FileBoard(Board):
 
     def next_item(self, ci: CI) -> "WorkItem | None":
         for it in self._items:
-            if it.status == ItemStatus.DONE:
+            if it.status in (ItemStatus.DONE, ItemStatus.BLOCKED):
                 continue
             if it.assignee in ("", ci.name):
                 return it
